@@ -17,7 +17,8 @@ import type { OddsEvent, OddsMarket } from "./types";
 
 const BASE = "https://api.football-data.org/v4";
 const KEY = process.env.FOOTBALL_DATA_KEY || "";
-const SCHEDULE_TTL = 5 * 60_000; // fixtures, live scores and results: every 5 minutes
+const SCHEDULE_TTL = 5 * 60_000; // fixtures and results: every 5 minutes
+const LIVE_TTL = 60_000; // scores of games in play: every minute (1 call; the free tier's scores still arrive late)
 const TABLES_TTL = 12 * 3600_000; // league tables: twice a day
 const DAYS_BACK = 2; // recent results (settlement, Results tab)
 const DAYS_AHEAD = 7; // upcoming matches (the API allows up to 10 days in one call)
@@ -75,6 +76,13 @@ const schedule = cachedFeed({
   ttl: SCHEDULE_TTL,
   backoff: 2 * 60_000,
   load: () => get<{ matches: FdMatch[] }>(`/matches?dateFrom=${day(-DAYS_BACK)}&dateTo=${day(DAYS_AHEAD)}`).then((r) => r.matches ?? []),
+});
+
+// Games in play only, refreshed every minute so goals show up as soon as the free tier has them.
+const liveNow = cachedFeed({
+  ttl: LIVE_TTL,
+  backoff: 60_000,
+  load: () => get<{ matches: FdMatch[] }>(`/matches?status=IN_PLAY,PAUSED`).then((r) => r.matches ?? []),
 });
 
 // Team strength from the league tables: how many goals a team scores and concedes compared with
@@ -142,7 +150,33 @@ function marketsFor(m: FdMatch, strengths: Map<number, Strength>): OddsMarket[] 
 
 // ---------- shapes the site already understands ----------
 const fdId = (m: FdMatch) => `fd-${m.id}`;
-const team = (t: FdTeam) => t.shortName || t.name;
+// football-data.org's short names include local nicknames ("Barça", "Atleti", "HSV") that most
+// players wouldn't search for: these get the names people know. Everything else is used as sent.
+const FAMILIAR: Record<string, string> = {
+  // England
+  "Brighton Hove": "Brighton", Nottingham: "Nottingham Forest", Wolverhampton: "Wolves", "Preston NE": "Preston",
+  // Spain
+  "Barça": "Barcelona", Atleti: "Atlético Madrid", Athletic: "Athletic Bilbao", Celta: "Celta Vigo", "Sevilla FC": "Sevilla",
+  Deportivo: "Deportivo La Coruña", Santander: "Racing Santander",
+  // Italy
+  Milan: "AC Milan", "Venezia FC": "Venezia", "Como 1907": "Como",
+  // Germany
+  "1. FC Köln": "FC Köln", Leverkusen: "Bayer Leverkusen", Bayern: "Bayern Munich", HSV: "Hamburg", Bremen: "Werder Bremen",
+  "M'gladbach": "Gladbach", Frankfurt: "Eintracht Frankfurt", "SC Paderborn": "Paderborn",
+  // France
+  "Olympique Lyon": "Lyon", "Stade Rennais": "Rennes", "RC Lens": "Lens", "Angers SCO": "Angers",
+  // Netherlands
+  "Go Ahead": "Go Ahead Eagles", Sittard: "Fortuna Sittard", Zwolle: "PEC Zwolle", Sparta: "Sparta Rotterdam", NEC: "NEC Nijmegen", AZ: "AZ Alkmaar",
+  // Portugal
+  "SL Benfica": "Benfica", "Acad. Viseu": "Académico Viseu", "CD Nacional": "Nacional", "Vitória SC": "Vitória Guimarães",
+  "Estoril Praia": "Estoril", Amadora: "Estrela Amadora",
+  // Brazil
+  Mineiro: "Atlético Mineiro", Paranaense: "Athletico Paranaense",
+  // Champions League visitors
+  Shaktar: "Shakhtar Donetsk", "PAE AEK": "AEK Athens", "Sl. Bratislava": "Slovan Bratislava", LASK: "LASK Linz",
+  "Slavia Praha": "Slavia Prague", "Fenerbahçe": "Fenerbahce",
+};
+const team = (t: FdTeam) => { const n = t.shortName || t.name; return FAMILIAR[n] ?? n; };
 const league = (m: FdMatch) => LEAGUE[m.competition.code]?.name ?? m.competition.name;
 const country = (m: FdMatch) => LEAGUE[m.competition.code]?.country ?? m.area.name;
 const LIVE = new Set(["IN_PLAY", "PAUSED", "EXTRA_TIME", "PENALTY_SHOOTOUT"]);
@@ -184,7 +218,7 @@ export async function fdUpcoming(now = Date.now()): Promise<OddsEvent[]> {
 
 // Matches in play, with their (delayed) score. No markets: in-play betting needs live data.
 export async function fdLive(now = Date.now()): Promise<{ data: LiveFixture[]; fetchedAt: number; stale: boolean }> {
-  const { data: matches, fetchedAt, stale } = await schedule();
+  const { data: matches, fetchedAt, stale } = await liveNow();
   const data = matches.filter((m) => LIVE.has(m.status)).map((m) => ({
     externalId: fdId(m),
     league: league(m),
