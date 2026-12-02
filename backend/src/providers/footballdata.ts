@@ -154,10 +154,16 @@ function minuteOf(m: FdMatch, now: number) {
   return Math.max(1, Math.min(90, mins <= 45 ? mins : mins - 15));
 }
 
+// The tables take ~10 calls (a minute or more under the rate limit) to load the first time, so
+// they load in the background and pages never wait more than a few seconds for them.
+let lastTables = new Map<number, Strength>();
+const loadTables = () => tables().then((t) => (lastTables = t.data)).catch(() => lastTables);
+export const warmFootballData = () => { schedule().catch(() => {}); loadTables(); };
+
 export async function fdUpcoming(now = Date.now()): Promise<OddsEvent[]> {
   const [{ data: matches }, strengths] = await Promise.all([
     schedule(),
-    tables().then((t) => t.data).catch(() => new Map<number, Strength>()), // no tables yet: everyone average
+    Promise.race([loadTables(), sleep(3000).then(() => lastTables)]), // not loaded yet: everyone average
   ]);
   return matches
     .filter((m) => UPCOMING.has(m.status) && Date.parse(m.utcDate) > now)
