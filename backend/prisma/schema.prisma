@@ -171,7 +171,7 @@ model Bet {
   payout          Int? // kobo actually paid once settled (0 = lost; refunds count too)
   type            String // SINGLE | ACCUMULATOR
   status          String // PENDING | WON | LOST | CASHED_OUT | VOID
-  source          String    @default("legacy") // feed that priced it: simulation | live | legacy
+  source          String    @default("legacy") // feed that priced it: simulation | fixtures | live | legacy
   idempotencyKey  String?   @map("idempotency_key") // one per slip submission, so a double tap can't place it twice
   createdAt       DateTime  @default(now()) @map("placed_at")
   settledAt       DateTime? @map("settled_at")

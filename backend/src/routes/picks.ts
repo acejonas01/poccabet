@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
-import { SIMULATE } from "../lib/feedMode";
+import { SIM_GAMES } from "../lib/feedMode";
 import { simMatchPicks, simTopPick } from "../providers/simulation";
 import { limit } from "../lib/rateLimit";
 
@@ -29,8 +29,8 @@ const pickSchema = z.object({
 router.post("/", limit("pick", 120, 10), async (req, res) => {
   const parsed = pickSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Invalid pick" });
-  // Simulated games aren't real bets — don't store picks for them.
-  if (SIMULATE) return res.json({ ok: true, simulated: true });
+  // Simulated games aren't real matches — don't store picks for them.
+  if (SIM_GAMES) return res.json({ ok: true, simulated: true });
   const { deviceId, matchId, selection, ...rest } = parsed.data;
   const day = today();
   const key = { day_deviceId_matchId: { day, deviceId, matchId } };
@@ -54,7 +54,7 @@ router.post("/", limit("pick", 120, 10), async (req, res) => {
 
 // GET /api/picks/top — today's most-picked selection on a match that hasn't kicked off
 router.get("/top", async (_req, res) => {
-  if (SIMULATE) return res.json({ top: simTopPick(), totalToday: null, simulated: true });
+  if (SIM_GAMES) return res.json({ top: simTopPick(), totalToday: null, simulated: true });
   try {
     const day = today();
     const now = new Date();
@@ -97,7 +97,7 @@ router.get("/top", async (_req, res) => {
 // GET /api/picks/match/:matchId — today's picks on one match (match page: "what players are picking")
 router.get("/match/:matchId", limit("match-picks", 240, 10), async (req, res) => {
   const matchId = String(req.params.matchId).slice(0, 64);
-  if (SIMULATE) return res.json({ ...(simMatchPicks(matchId) ?? { total: 0, picks: [] }), simulated: true });
+  if (SIM_GAMES) return res.json({ ...(simMatchPicks(matchId) ?? { total: 0, picks: [] }), simulated: true });
   try {
     const groups = await prisma.pick.groupBy({ by: ["market", "selection"], where: { day: today(), matchId }, _count: { _all: true } });
     const picks = groups.map((g) => ({ market: g.market, selection: g.selection, count: g._count._all })).sort((a, b) => b.count - a.count);

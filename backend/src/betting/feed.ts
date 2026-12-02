@@ -1,16 +1,17 @@
 // The betting feed: finds a match and its current prices for placing a bet.
 // Everything else in betting/ only talks to this file, so moving from the simulation to a real
 // provider (or a different one) happens here — and only here.
-import { SIMULATE } from "../lib/feedMode";
-import { getUpcomingMerged } from "../providers/aggregate";
+import { GAMES } from "../lib/feedMode";
+import { getFixturesUpcoming, getUpcomingMerged } from "../providers/aggregate";
 import { getLiveFixtures, type LiveFixture } from "../providers/apifootball";
+import { fdLive } from "../providers/footballdata";
 import { simLive, simUpcoming } from "../providers/simulation";
 import type { OddsEvent, OddsMarket } from "../providers/types";
 import { deriveOdds } from "./markets";
 import { suspendedIds } from "./suspensions";
 
 export interface BettableMatch {
-  matchId: string; // same id the site uses: "af-12345" (API-Football) or "sim-12345" (simulation)
+  matchId: string; // same id the site uses: "sim-…" (simulation), "fd-…" (football-data.org), "af-…" (API-Football)
   home: string;
   away: string;
   league: string;
@@ -20,7 +21,7 @@ export interface BettableMatch {
   prices: Record<string, number[]>; // market id → price per column, 0 = suspended
 }
 
-export const FEED_SOURCE = SIMULATE ? "simulation" : "live";
+export const FEED_SOURCE = GAMES; // stored on each bet: "simulation" | "fixtures" | "live"
 
 // ---------- reading a provider's markets (same rules as the site's data.ts) ----------
 function oneXTwo(markets: OddsMarket[]): number[] {
@@ -82,8 +83,13 @@ export async function currentMatches(): Promise<BettableMatch[]> {
 
 async function feedMatches(): Promise<BettableMatch[]> {
   const now = Date.now();
-  if (SIMULATE) {
+  if (GAMES === "simulation") {
     return [...simLive(now).map((f) => fromLive(f, false)), ...simUpcoming(now).map((e) => fromUpcoming(e, now))];
+  }
+  if (GAMES === "fixtures") {
+    // Real matches with Poccabet's odds. Matches in play carry no prices (no live data on the free tier).
+    const [live, upcoming] = await Promise.all([fdLive(now).catch(() => null), getFixturesUpcoming(now).catch(() => null)]);
+    return [...(live?.data ?? []).map((f) => fromLive(f, true)), ...(upcoming?.events ?? []).map((e) => fromUpcoming(e, now))];
   }
   const [live, upcoming] = await Promise.all([
     getLiveFixtures().catch(() => null),

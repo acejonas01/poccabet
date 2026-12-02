@@ -69,12 +69,15 @@ export function RedesignApp() {
   // Remembered until the browser tab is closed, so a reload lands where you were.
   // Home opens on Live; when nothing is live on first load it falls back to Upcoming.
   const [tab, setTab] = useStoredState<HomeTab>("pocca-home-tab", "live", "session");
-  const checkedLive = useRef(false);
+  // Runs once, when the live list first arrives. It reads the saved tab itself: on the first render
+  // `tab` is still the default (the saved one is read back a moment later and would win).
   useEffect(() => {
-    if (!data.liveLoaded || checkedLive.current) return;
-    checkedLive.current = true;
-    if (data.live.length === 0 && tab === "live") setTab("upcoming");
-  }, [data.liveLoaded, data.live.length, tab, setTab]);
+    if (!data.liveLoaded || data.live.length) return;
+    let saved: unknown = null;
+    try { saved = JSON.parse(sessionStorage.getItem("pocca-home-tab") ?? "null"); } catch { /* storage blocked */ }
+    if ((saved ?? "live") === "live") setTab("upcoming");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data.liveLoaded]);
   // The bottom and quick navs light Live only when you came through them; landing on Home keeps Home / Sports lit.
   const [liveNav, setLiveNav] = useState(false);
   const defaultTab = (): HomeTab => (data.live.length > 0 ? "live" : "upcoming");
